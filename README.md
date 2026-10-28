@@ -193,6 +193,10 @@ Notes:
 - The image includes `openssl` because Prisma depends on it at runtime.
 - The API remains exposed on `http://localhost:4000`.
 
+### Local observability stack
+
+The sibling `balance-infra` repository owns the development Compose stack for Prometheus, Grafana, cAdvisor, `postgres_exporter`, and an isolated local PostgreSQL. Its Compose file builds this API from the local checkout but never loads this repository's `.env` or remote `DATABASE_URL`. Follow `../balance-infra/README.md` for secret preparation and operator-run validation.
+
 ## Render Deployment
 
 The production build uses `tsc` directly, so it does not depend on the Nest CLI binary being present in the build environment.
