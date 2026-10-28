@@ -12,11 +12,24 @@ import { LoggingModule } from "./logging/logging.module";
 import { SafeExceptionFilter } from "./logging/safe-exception.filter";
 import { MetricsModule } from "./metrics/metrics.module";
 import { HealthModule } from "./health/health.module";
+import { ObservabilityFixtureModule } from "./observability-fixture/observability-fixture.module";
+
+export function getObservabilityImports(env: NodeJS.ProcessEnv) {
+  const modules = [];
+  if (env.METRICS_ENABLED !== "false") modules.push(MetricsModule);
+  if (
+    env.OBSERVABILITY_FIXTURES_ENABLED === "true" &&
+    env.NODE_ENV !== "production"
+  ) {
+    modules.push(ObservabilityFixtureModule);
+  }
+  return modules;
+}
 
 @Module({
   imports: [
     LoggingModule,
-    MetricsModule,
+    ...getObservabilityImports(process.env),
     HealthModule,
     TransationModule,
     UserModule,

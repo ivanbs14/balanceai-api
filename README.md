@@ -47,6 +47,9 @@ FRONTEND_URL="http://localhost:3000"
 FRONTEND_URLS=""
 TRUST_PROXY_HOPS=0
 METRICS_TOKEN=
+METRICS_ENABLED=true
+OBSERVABILITY_FIXTURES_ENABLED=false
+OBSERVABILITY_FIXTURE_KEY=
 GEMINI_API_KEY=""
 GEMINI_MODEL="gemini-3.6-flash"
 
@@ -64,6 +67,8 @@ Notes:
 - `FRONTEND_URLS` can include extra origins (comma-separated) for CORS.
 - `TRUST_PROXY_HOPS` controls how many trusted reverse proxy hops Express uses for client IPs; keep `0` when the API is exposed directly and set the actual hop count behind a trusted proxy.
 - `METRICS_TOKEN` is the private bearer token for `GET /internal/metrics`. When it is empty or absent, the route responds with 404.
+- `METRICS_ENABLED=false` removes the metrics module for TECH-035 overhead comparison. The default is enabled.
+- `OBSERVABILITY_FIXTURES_ENABLED=true` requires a separate fixture key of at least 32 characters and is rejected in production. These settings are only for the isolated local Compose stack.
 - A frente de IA está pausada. `GEMINI_API_KEY` e `GEMINI_MODEL` permanecem apenas por compatibilidade histórica; não são requisitos do fluxo ativo.
 - Auth cookies are named `balance_auth`.
 - `LOG_LEVEL` accepts `error`, `warn`, `info`, or `debug`; the default is `info` in every environment. Invalid values also fall back to `info`.
@@ -104,6 +109,31 @@ Health contracts are intentionally minimal:
 - `GET /health/ready` runs only `SELECT 1` against PostgreSQL. It returns `200 {"status":"ok"}` on success or `503 {"status":"unavailable"}` on database failure or after the 500 ms readiness timeout.
 
 Health responses do not disclose the dependency name, database host, error, version, or measured latency. The 500 ms readiness bound limits the HTTP response time plus normal application overhead; it does not cancel a PostgreSQL query already dispatched by the driver.
+
+## TECH-035 local baseline runner
+
+The runner lives in `scripts/observability/` and must be executed only by the operator against the isolated sibling `balance-infra` Compose stack. It refuses non-local hosts unless they are explicitly allowlisted, requires confirmations for the fictitious account and isolated database, and reads the fixture key from the mounted secret instead of command arguments.
+
+Use one revision, environment ID, and database ID for all six rounds. Run the following from `balance-infra`; replace `REVISION` with the same reviewed API revision in every command and keep the identity values unchanged:
+
+```bash
+# Start with metrics disabled, then execute rounds 1, 2, and 3 individually.
+METRICS_ENABLED=false rtk docker compose up --build -d api prometheus cadvisor postgres-exporter
+rtk docker compose exec api npm run observability:run -- round --mode disabled --round 1 --revision REVISION --environment-id local-host --database-id tech035-isolated --confirm-isolated-database --confirm-fictitious-account
+
+# Repeat the command for --round 2 and --round 3, then restart the API with metrics enabled.
+METRICS_ENABLED=true rtk docker compose up --build -d api
+rtk docker compose exec api npm run observability:run -- round --mode enabled --round 1 --revision REVISION --environment-id local-host --database-id tech035-isolated --confirm-isolated-database --confirm-fictitious-account
+
+# Repeat for enabled rounds 2 and 3, validate normalized cardinality, and render the report.
+rtk docker compose exec api npm run observability:run -- baseline --revision REVISION --environment-id local-host --database-id tech035-isolated --confirm-isolated-database --confirm-fictitious-account
+rtk docker compose exec api npm run observability:run -- cardinality --revision REVISION --environment-id local-host --database-id tech035-isolated --confirm-isolated-database --confirm-fictitious-account
+rtk docker compose exec api npm run observability:run -- report --revision REVISION --environment-id local-host --database-id tech035-isolated --confirm-isolated-database --confirm-fictitious-account
+```
+
+The standalone baseline defaults to 120 seconds of warmup and at least 900 measured seconds. Each comparison round defaults to 120 seconds of warmup and at least 600 measured seconds. Both use 20 req/s and concurrency 10. The deterministic cycle contains 80% 2xx, 15% 4xx, and 5% controlled 5xx responses and rotates twenty fictitious IDs. The runner measures container CPU from its cgroup and the protected 2xx fixture returns process RSS only in a dedicated response header, so both metrics remain measurable when Prometheus instrumentation is disabled. The runner aggregates these values and does not persist request headers or bodies.
+
+Generated files appear under `balance-infra/observability/baselines/`. Review them for privacy before treating the Markdown as evidence. Missing series or unstable/incomparable rounds are inconclusive. Results are local development evidence, not an SLO or production-capacity statement.
 
 ## Financial summary
 

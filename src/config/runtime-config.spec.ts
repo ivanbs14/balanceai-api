@@ -26,4 +26,33 @@ describe("runtime configuration", () => {
     ).toThrow("GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET/GOOGLE_REDIRECT_URI");
     expect(validateRuntimeConfig(valid).port).toBe(4000);
   });
+
+  it("validates local observability switches and fixture key", () => {
+    expect(() =>
+      validateRuntimeConfig({ ...valid, METRICS_ENABLED: "sometimes" }),
+    ).toThrow("METRICS_ENABLED");
+    expect(() =>
+      validateRuntimeConfig({
+        ...valid,
+        OBSERVABILITY_FIXTURES_ENABLED: "true",
+      }),
+    ).toThrow("OBSERVABILITY_FIXTURE_KEY");
+    expect(() =>
+      validateRuntimeConfig({
+        ...valid,
+        NODE_ENV: "production",
+        OBSERVABILITY_FIXTURES_ENABLED: "true",
+        OBSERVABILITY_FIXTURE_KEY: "fixture-key-with-at-least-32-characters",
+      }),
+    ).toThrow("OBSERVABILITY_FIXTURES_ENABLED");
+    expect(() =>
+      validateRuntimeConfig({
+        ...valid,
+        NODE_ENV: "development",
+        METRICS_ENABLED: "false",
+        OBSERVABILITY_FIXTURES_ENABLED: "true",
+        OBSERVABILITY_FIXTURE_KEY: "fixture-key-with-at-least-32-characters",
+      }),
+    ).not.toThrow();
+  });
 });

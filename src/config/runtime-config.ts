@@ -11,6 +11,25 @@ export function validateRuntimeConfig(env: NodeJS.ProcessEnv = process.env) {
     missing.push("TRUST_PROXY_HOPS");
   if (env.NODE_ENV === "production" && !env.FRONTEND_URL)
     missing.push("FRONTEND_URL");
+  for (const name of [
+    "METRICS_ENABLED",
+    "OBSERVABILITY_FIXTURES_ENABLED",
+  ] as const) {
+    if (env[name] && !["true", "false"].includes(env[name])) missing.push(name);
+  }
+  if (
+    env.NODE_ENV === "production" &&
+    env.OBSERVABILITY_FIXTURES_ENABLED === "true"
+  ) {
+    missing.push("OBSERVABILITY_FIXTURES_ENABLED");
+  }
+  if (
+    env.OBSERVABILITY_FIXTURES_ENABLED === "true" &&
+    (!env.OBSERVABILITY_FIXTURE_KEY ||
+      env.OBSERVABILITY_FIXTURE_KEY.length < 32)
+  ) {
+    missing.push("OBSERVABILITY_FIXTURE_KEY (mínimo 32 caracteres)");
+  }
   for (const value of [
     env.FRONTEND_URL,
     ...(env.FRONTEND_URLS?.split(",") ?? []),
