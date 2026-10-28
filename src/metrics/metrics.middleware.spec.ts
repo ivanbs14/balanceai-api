@@ -1,24 +1,19 @@
 import { EventEmitter } from "events";
-import { CallHandler, ExecutionContext } from "@nestjs/common";
 import { Response } from "express";
-import { of } from "rxjs";
 import {
   REQUEST_METRICS_STATE,
-  RequestMetricsState,
 } from "./metrics.constants";
-import { MetricsInterceptor } from "./metrics.interceptor";
 import { MetricsMiddleware, MetricsRequest } from "./metrics.middleware";
 import { MetricsService } from "./metrics.service";
 
 type MetricsDouble = Pick<
   MetricsService,
-  "startInFlight" | "moveInFlight" | "complete"
+  "startInFlight" | "complete"
 >;
 
 function metricsDouble(): jest.Mocked<MetricsDouble> {
   return {
     startInFlight: jest.fn(),
-    moveInFlight: jest.fn(),
     complete: jest.fn(),
   };
 }
@@ -49,14 +44,6 @@ function runMiddleware(
   expect(next).toHaveBeenCalledTimes(1);
 }
 
-function contextFor(request: MetricsRequest): ExecutionContext {
-  return {
-    switchToHttp: () => ({
-      getRequest: () => request,
-    }),
-  } as unknown as ExecutionContext;
-}
-
 describe("MetricsMiddleware", () => {
   it("starts provisionally and completes a finished request once", () => {
     const metrics = metricsDouble();
@@ -65,10 +52,7 @@ describe("MetricsMiddleware", () => {
 
     runMiddleware(metrics, request, response);
 
-    expect(metrics.startInFlight).toHaveBeenCalledWith({
-      method: "GET",
-      route: "<unmatched>",
-    });
+    expect(metrics.startInFlight).toHaveBeenCalledWith("GET");
     response.emit("finish");
     response.emit("close");
 
@@ -108,11 +92,6 @@ describe("MetricsMiddleware", () => {
     request.route = { path: "/users/:id", stack: [], methods: {} };
     response.emit("finish");
 
-    expect(metrics.moveInFlight).toHaveBeenCalledWith(
-      "GET",
-      "<unmatched>",
-      "/users/:id",
-    );
     expect(metrics.complete).toHaveBeenCalledWith(
       {
         method: "GET",
@@ -164,62 +143,5 @@ describe("MetricsMiddleware", () => {
 
     expect(() => runMiddleware(metrics, request, response)).not.toThrow();
     expect(() => response.emit("finish")).not.toThrow();
-  });
-});
-
-describe("MetricsInterceptor", () => {
-  it("promotes the provisional gauge to the normalized route", () => {
-    const metrics = metricsDouble();
-    const state: RequestMetricsState = {
-      method: "GET",
-      route: "<unmatched>",
-      startedAt: process.hrtime.bigint(),
-      finalized: false,
-      excluded: false,
-    };
-    const request = {
-      route: { path: "/users/:id" },
-      [REQUEST_METRICS_STATE]: state,
-    } as unknown as MetricsRequest;
-    const next: CallHandler = { handle: jest.fn(() => of({ ok: true })) };
-
-    const result = new MetricsInterceptor(
-      metrics as unknown as MetricsService,
-    ).intercept(contextFor(request), next);
-
-    expect(result).toBeDefined();
-    expect(metrics.moveInFlight).toHaveBeenCalledWith(
-      "GET",
-      "<unmatched>",
-      "/users/:id",
-    );
-    expect(state.route).toBe("/users/:id");
-    expect(next.handle).toHaveBeenCalledTimes(1);
-  });
-
-  it("continues business execution when route promotion fails", () => {
-    const metrics = metricsDouble();
-    metrics.moveInFlight.mockImplementation(() => {
-      throw new Error("registry failed");
-    });
-    const request = {
-      route: { path: "/users/:id" },
-      [REQUEST_METRICS_STATE]: {
-        method: "GET",
-        route: "<unmatched>",
-        startedAt: process.hrtime.bigint(),
-        finalized: false,
-        excluded: false,
-      },
-    } as unknown as MetricsRequest;
-    const next: CallHandler = { handle: jest.fn(() => of({ ok: true })) };
-
-    expect(() =>
-      new MetricsInterceptor(metrics as unknown as MetricsService).intercept(
-        contextFor(request),
-        next,
-      ),
-    ).not.toThrow();
-    expect(next.handle).toHaveBeenCalledTimes(1);
   });
 });

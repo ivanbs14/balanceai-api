@@ -50,7 +50,7 @@ describe("MetricsService", () => {
     const first = new MetricsService();
     const second = new MetricsService();
 
-    first.startInFlight({ method: "GET", route: "/users/:id" });
+    first.startInFlight("GET");
     first.complete(
       { method: "GET", route: "/users/:id", status_class: "2xx" },
       0.01,
@@ -70,6 +70,5 @@ describe("MetricsService", () => {
 
     expect(() => service.startInFlight(unsafeLabels)).not.toThrow();
     expect(() => service.complete(unsafeLabels, 0)).not.toThrow();
-    expect(() => service.moveInFlight("GET", null as never, "/ok")).not.toThrow();
   });
 });

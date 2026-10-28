@@ -161,7 +161,7 @@ describe("metrics and health contracts (e2e)", () => {
       /private-id-|private-query-secret|private-cookie-secret|private-header-secret|private@example\.test|918273645|private-payload-secret|private-concrete-path|missing-query-secret/,
     );
     expect(output).toContain(
-      'balance_api_http_requests_in_flight{method="GET",route="/metric-fixture/:id"} 0',
+      'balance_api_http_requests_in_flight{method="GET"} 0',
     );
   });
 
@@ -236,7 +236,7 @@ describe("metrics and health contracts (e2e)", () => {
 
     const output = (await metrics()).text;
     expect(output).toContain(
-      'balance_api_http_requests_in_flight{method="GET",route="/metric-delay/:id"} 0',
+      'balance_api_http_requests_in_flight{method="GET"} 0',
     );
     expect(output).not.toContain("private-aborted-id");
   });

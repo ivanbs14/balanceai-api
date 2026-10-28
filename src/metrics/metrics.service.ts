@@ -15,8 +15,6 @@ type HttpLabels = {
   status_class: string;
 };
 
-type InFlightLabels = Omit<HttpLabels, "status_class">;
-
 @Injectable()
 export class MetricsService {
   private readonly registry = new Registry();
@@ -36,7 +34,7 @@ export class MetricsService {
   private readonly inFlight = new Gauge({
     name: "balance_api_http_requests_in_flight",
     help: "Balance API HTTP requests currently in flight",
-    labelNames: ["method", "route"],
+    labelNames: ["method"],
     registers: [this.registry],
   });
 
@@ -66,22 +64,9 @@ export class MetricsService {
     return timingSafeEqual(expected, presented);
   }
 
-  startInFlight(labels: InFlightLabels): void {
+  startInFlight(method: string): void {
     try {
-      this.inFlight.inc(labels);
-    } catch {
-      // Observability must never affect a business request.
-    }
-  }
-
-  moveInFlight(
-    method: string,
-    previousRoute: string,
-    nextRoute: string,
-  ): void {
-    try {
-      this.inFlight.dec({ method, route: previousRoute });
-      this.inFlight.inc({ method, route: nextRoute });
+      this.inFlight.inc({ method });
     } catch {
       // Observability must never affect a business request.
     }
@@ -89,7 +74,7 @@ export class MetricsService {
 
   complete(labels: HttpLabels, durationSeconds: number): void {
     try {
-      this.inFlight.dec({ method: labels.method, route: labels.route });
+      this.inFlight.dec({ method: labels.method });
       this.requests.inc(labels);
       this.duration.observe(labels, Math.max(0, durationSeconds));
     } catch {

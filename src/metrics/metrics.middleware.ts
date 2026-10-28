@@ -24,7 +24,7 @@ export class MetricsMiddleware implements NestMiddleware {
       const state: RequestMetricsState = {
         method: normalizeMethod(request.method),
         route: UNMATCHED_ROUTE,
-        startedAt: process.hrtime.bigint(),
+        startedAt: performance.now(),
         finalized: false,
         excluded: isExcludedPath(request.path),
       };
@@ -37,19 +37,15 @@ export class MetricsMiddleware implements NestMiddleware {
 
           try {
             const finalRoute = normalizeRoute(request.route?.path);
-            if (finalRoute !== state.route) {
-              this.metrics.moveInFlight(state.method, state.route, finalRoute);
-              state.route = finalRoute;
-            }
-            const elapsedNanoseconds =
-              process.hrtime.bigint() - state.startedAt;
+            state.route = finalRoute;
+            const elapsedMilliseconds = performance.now() - state.startedAt;
             this.metrics.complete(
               {
                 method: state.method,
                 route: state.route,
                 status_class: normalizeStatusClass(response.statusCode),
               },
-              Number(elapsedNanoseconds) / 1_000_000_000,
+              elapsedMilliseconds / 1_000,
             );
           } catch {
             // Observability must never affect a business request.
@@ -58,10 +54,7 @@ export class MetricsMiddleware implements NestMiddleware {
 
         response.once("finish", finalize);
         response.once("close", finalize);
-        this.metrics.startInFlight({
-          method: state.method,
-          route: state.route,
-        });
+        this.metrics.startInFlight(state.method);
       }
     } catch {
       // Observability must never affect a business request.

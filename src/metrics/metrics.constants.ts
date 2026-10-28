@@ -31,7 +31,7 @@ const EXCLUDED_PATHS = new Set([
 export type RequestMetricsState = {
   method: string;
   route: string;
-  startedAt: bigint;
+  startedAt: number;
   finalized: boolean;
   excluded: boolean;
 };

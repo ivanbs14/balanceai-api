@@ -97,7 +97,7 @@ The endpoint exposes standard process metrics supported by the active Node.js ru
 
 - `balance_api_http_requests_total`: completed requests by `method`, normalized `route`, and `status_class`.
 - `balance_api_http_request_duration_seconds`: request duration histogram with buckets `0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, and `5` seconds and the same labels.
-- `balance_api_http_requests_in_flight`: current requests by `method` and normalized `route`.
+- `balance_api_http_requests_in_flight`: current requests by `method` only, matching the low-overhead contract used by the dashboard aggregate.
 
 HTTP methods are restricted to `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, and `OTHER`. Status classes are restricted to `1xx`, `2xx`, `3xx`, `4xx`, `5xx`, and `unknown`. Matched routes use their Express pattern, such as `/users/:id`; unknown routes use `<unmatched>`. `/internal/metrics`, `/health/live`, and `/health/ready` do not contribute to the HTTP metrics.
 
