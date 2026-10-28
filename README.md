@@ -46,6 +46,7 @@ GOOGLE_REDIRECT_URI="http://localhost:4000/auth/google/callback"
 FRONTEND_URL="http://localhost:3000"
 FRONTEND_URLS=""
 TRUST_PROXY_HOPS=0
+METRICS_TOKEN=
 GEMINI_API_KEY=""
 GEMINI_MODEL="gemini-3.6-flash"
 
@@ -62,6 +63,7 @@ Notes:
 - `FRONTEND_URL` is used as the redirect target after Google login.
 - `FRONTEND_URLS` can include extra origins (comma-separated) for CORS.
 - `TRUST_PROXY_HOPS` controls how many trusted reverse proxy hops Express uses for client IPs; keep `0` when the API is exposed directly and set the actual hop count behind a trusted proxy.
+- `METRICS_TOKEN` is the private bearer token for `GET /internal/metrics`. When it is empty or absent, the route responds with 404.
 - A frente de IA está pausada. `GEMINI_API_KEY` e `GEMINI_MODEL` permanecem apenas por compatibilidade histórica; não são requisitos do fluxo ativo.
 - Auth cookies are named `balance_auth`.
 - `LOG_LEVEL` accepts `error`, `warn`, `info`, or `debug`; the default is `info` in every environment. Invalid values also fall back to `info`.
@@ -81,6 +83,27 @@ Example with fictitious values:
 To find all events for a request, copy its `requestId` from the completion event and filter collected stdout lines, for example: `jq -c 'select(.requestId == "8f2c0000-0000-4000-8000-000000000000")' api.log`. `event` can also filter feedback and Gemini events such as `feedback_cache_hit`, `feedback_generation_succeeded`, and `gemini_request_failed`.
 
 HTTP serialization permits only `requestId`, `method`, route pattern `path`, `statusCode`, `durationMs`, and a fixed `errorCode` for failures. Service events permit `event`, `context`, `requestId`, `attempt`, `delayMs`, `forceRegenerate`, and fixed `errorCode`; the bootstrap event also has `port`. The logger drops unlisted object fields. Headers, cookies, Authorization, query values, bodies, prompts, model responses, financial values, user IDs, email, document, and raw external error messages are not logged. Prisma query logging remains disabled. A financial-summary read failure during AI generation returns a controlled 503 and emits `feedback_summary_read_failed`.
+
+## Metrics and health checks
+
+`GET /internal/metrics` exposes Prometheus text only when the request sends `Authorization: Bearer <METRICS_TOKEN>` with the configured token. A missing configuration, missing or malformed header, and an invalid token all return 404 without a `WWW-Authenticate` challenge, so unauthorized clients cannot distinguish whether the endpoint is enabled. Keep the token in the deployment secret store; never place a functional value in `.env.example`, logs, URLs, dashboards, or source control.
+
+The endpoint exposes standard process metrics supported by the active Node.js runtime, including event-loop lag and utilization when `prom-client` supports them, plus these application metrics:
+
+- `balance_api_http_requests_total`: completed requests by `method`, normalized `route`, and `status_class`.
+- `balance_api_http_request_duration_seconds`: request duration histogram with buckets `0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, and `5` seconds and the same labels.
+- `balance_api_http_requests_in_flight`: current requests by `method` and normalized `route`.
+
+HTTP methods are restricted to `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, and `OTHER`. Status classes are restricted to `1xx`, `2xx`, `3xx`, `4xx`, `5xx`, and `unknown`. Matched routes use their Express pattern, such as `/users/:id`; unknown routes use `<unmatched>`. `/internal/metrics`, `/health/live`, and `/health/ready` do not contribute to the HTTP metrics.
+
+Metric labels never contain concrete URLs or IDs, query strings, request or response bodies, headers, cookies, authorization tokens, personal data, or financial values. The metrics endpoint returns Prometheus' `text/plain` content type.
+
+Health contracts are intentionally minimal:
+
+- `GET /health/live` returns `200 {"status":"ok"}` and checks no dependency.
+- `GET /health/ready` runs only `SELECT 1` against PostgreSQL. It returns `200 {"status":"ok"}` on success or `503 {"status":"unavailable"}` on database failure or after the 500 ms readiness timeout.
+
+Health responses do not disclose the dependency name, database host, error, version, or measured latency. The 500 ms readiness bound limits the HTTP response time plus normal application overhead; it does not cancel a PostgreSQL query already dispatched by the driver.
 
 ## Financial summary
 

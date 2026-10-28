@@ -10,10 +10,14 @@ import { AIFeedbackModule } from "./ai-feedback/ai-feedback.module";
 import { APP_FILTER } from "@nestjs/core";
 import { LoggingModule } from "./logging/logging.module";
 import { SafeExceptionFilter } from "./logging/safe-exception.filter";
+import { MetricsModule } from "./metrics/metrics.module";
+import { HealthModule } from "./health/health.module";
 
 @Module({
   imports: [
     LoggingModule,
+    MetricsModule,
+    HealthModule,
     TransationModule,
     UserModule,
     AuthModule,
