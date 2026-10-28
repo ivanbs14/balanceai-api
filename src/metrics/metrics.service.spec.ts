@@ -1,4 +1,5 @@
 import {
+  EVENT_LOOP_MONITORING_PRECISION_MS,
   isExcludedPath,
   normalizeMethod,
   normalizeRoute,
@@ -7,6 +8,10 @@ import {
 import { MetricsService } from "./metrics.service";
 
 describe("metrics normalization", () => {
+  it("uses an operational event-loop sampling precision", () => {
+    expect(EVENT_LOOP_MONITORING_PRECISION_MS).toBe(100);
+  });
+
   it("uses closed method and status-class sets", () => {
     expect(normalizeMethod("GET")).toBe("GET");
     expect(normalizeMethod("get")).toBe("GET");

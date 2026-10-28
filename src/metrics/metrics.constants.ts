@@ -11,6 +11,8 @@ export const HTTP_DURATION_BUCKETS = [
   5,
 ] as const;
 
+export const EVENT_LOOP_MONITORING_PRECISION_MS = 100;
+
 export const UNMATCHED_ROUTE = "<unmatched>";
 export const REQUEST_METRICS_STATE = Symbol("balance.requestMetricsState");
 

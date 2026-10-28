@@ -7,7 +7,10 @@ import {
   Histogram,
   Registry,
 } from "prom-client";
-import { HTTP_DURATION_BUCKETS } from "./metrics.constants";
+import {
+  EVENT_LOOP_MONITORING_PRECISION_MS,
+  HTTP_DURATION_BUCKETS,
+} from "./metrics.constants";
 
 type HttpLabels = {
   method: string;
@@ -39,7 +42,10 @@ export class MetricsService {
   });
 
   constructor() {
-    collectDefaultMetrics({ register: this.registry });
+    collectDefaultMetrics({
+      register: this.registry,
+      eventLoopMonitoringPrecision: EVENT_LOOP_MONITORING_PRECISION_MS,
+    });
   }
 
   get contentType(): string {

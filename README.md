@@ -95,6 +95,8 @@ HTTP serialization permits only `requestId`, `method`, route pattern `path`, `st
 
 The endpoint exposes standard process metrics supported by the active Node.js runtime, including event-loop lag and utilization when `prom-client` supports them, plus these application metrics:
 
+Event-loop delay monitoring uses 100 ms sampling precision. This remains substantially finer than the 15-second scrape interval while avoiding the CPU overhead of the library's 10 ms default.
+
 - `balance_api_http_requests_total`: completed requests by `method`, normalized `route`, and `status_class`.
 - `balance_api_http_request_duration_seconds`: request duration histogram with buckets `0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, and `5` seconds and the same labels.
 - `balance_api_http_requests_in_flight`: current requests by `method` only, matching the low-overhead contract used by the dashboard aggregate.
