@@ -9,6 +9,7 @@ import { RateLimitService } from "../src/security/rate-limit.service";
 
 describe("Google OAuth callback contract (HTTP, fake provider)", () => {
   let app: INestApplication;
+  const checkOAuth = jest.fn();
   const auth = {
     exchangeGoogleCodeForAccessToken: jest.fn(),
     fetchGoogleProfile: jest.fn(),
@@ -25,7 +26,7 @@ describe("Google OAuth callback contract (HTTP, fake provider)", () => {
       providers: [
         { provide: AuthService, useValue: auth },
         { provide: UserService, useValue: {} },
-        { provide: RateLimitService, useValue: { checkOAuth: jest.fn() } },
+        { provide: RateLimitService, useValue: { checkOAuth } },
         { provide: JwtService, useValue: { verify: jest.fn() } },
       ],
     }).compile();
@@ -63,5 +64,38 @@ describe("Google OAuth callback contract (HTTP, fake provider)", () => {
     expect(auth.verifyGoogleLinkToken).toHaveBeenCalledWith("fake-link-token", "nonce");
     expect(auth.linkGoogleUser).toHaveBeenCalledWith("user-1", expect.objectContaining({ sub: "sub-1" }));
     expect(auth.findOrCreateGoogleUser).not.toHaveBeenCalled();
+  });
+
+  it("uses the first-party callback and client rate limit only for the authenticated web proxy", async () => {
+    const secret = "only-for-tests-proxy-key-with-32-chars";
+    const previousSecret = process.env.BALANCE_WEB_PROXY_SECRET;
+    process.env.BALANCE_WEB_PROXY_SECRET = secret;
+    try {
+      const call = (suppliedSecret: string) =>
+        request(app.getHttpServer())
+          .get("/auth/google/callback?code=fake&state=nonce")
+          .set("Cookie", "balance_google_oauth_state=nonce")
+          .set("X-Balance-Proxy-Secret", suppliedSecret)
+          .set("X-Balance-Client-IP", "192.0.2.41")
+          .expect(302);
+
+      const proxied = await call(secret);
+      expect(auth.exchangeGoogleCodeForAccessToken).toHaveBeenLastCalledWith("fake", true);
+      expect(checkOAuth).toHaveBeenLastCalledWith("192.0.2.41");
+      expect(proxied.headers["set-cookie"]).toEqual(expect.arrayContaining([
+        expect.stringContaining("balance_auth=session-token"),
+        expect.stringContaining("Path=/api/auth/google"),
+      ]));
+
+      const direct = await call("untrusted");
+      expect(auth.exchangeGoogleCodeForAccessToken).toHaveBeenLastCalledWith("fake", false);
+      expect(checkOAuth).not.toHaveBeenLastCalledWith("192.0.2.41");
+      expect(direct.headers["set-cookie"]).toEqual(expect.arrayContaining([
+        expect.stringContaining("Path=/auth/google"),
+      ]));
+    } finally {
+      if (previousSecret === undefined) delete process.env.BALANCE_WEB_PROXY_SECRET;
+      else process.env.BALANCE_WEB_PROXY_SECRET = previousSecret;
+    }
   });
 });

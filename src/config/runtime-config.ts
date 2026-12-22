@@ -59,6 +59,29 @@ export function validateRuntimeConfig(env: NodeJS.ProcessEnv = process.env) {
   ) {
     missing.push("GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET/GOOGLE_REDIRECT_URI");
   }
+  if (env.BALANCE_WEB_PROXY_SECRET && env.BALANCE_WEB_PROXY_SECRET.length < 32) {
+    missing.push("BALANCE_WEB_PROXY_SECRET (mínimo 32 caracteres)");
+  }
+  if (env.GOOGLE_WEB_PROXY_REDIRECT_URI) {
+    try {
+      const redirect = new URL(env.GOOGLE_WEB_PROXY_REDIRECT_URI);
+      if (
+        !env.BALANCE_WEB_PROXY_SECRET ||
+        oauthNames.some((name) => !env[name]) ||
+        redirect.protocol !== "https:" ||
+        redirect.origin !== new URL(env.FRONTEND_URL ?? "").origin ||
+        redirect.pathname !== "/api/auth/google/callback" ||
+        redirect.username ||
+        redirect.password ||
+        redirect.search ||
+        redirect.hash
+      ) {
+        throw new Error();
+      }
+    } catch {
+      missing.push("GOOGLE_WEB_PROXY_REDIRECT_URI/BALANCE_WEB_PROXY_SECRET");
+    }
+  }
   if (missing.length)
     throw new Error(
       `Configuração de startup inválida: ${[...new Set(missing)].join(", ")}`,

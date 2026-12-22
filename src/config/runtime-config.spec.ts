@@ -27,6 +27,23 @@ describe("runtime configuration", () => {
     expect(validateRuntimeConfig(valid).port).toBe(4000);
   });
 
+  it("requires the proxy callback to match the frontend origin and path", () => {
+    const configured = {
+      ...valid,
+      FRONTEND_URL: "https://web.example.test",
+      GOOGLE_CLIENT_ID: "id",
+      GOOGLE_CLIENT_SECRET: "test-only",
+      GOOGLE_REDIRECT_URI: "https://api.example.test/auth/google/callback",
+      GOOGLE_WEB_PROXY_REDIRECT_URI: "https://web.example.test/api/auth/google/callback",
+      BALANCE_WEB_PROXY_SECRET: "only-for-tests-proxy-key-with-32-chars",
+    };
+    expect(() => validateRuntimeConfig(configured)).not.toThrow();
+    expect(() => validateRuntimeConfig({
+      ...configured,
+      GOOGLE_WEB_PROXY_REDIRECT_URI: "https://api.example.test/api/auth/google/callback",
+    })).toThrow("GOOGLE_WEB_PROXY_REDIRECT_URI");
+  });
+
   it("validates local observability switches and fixture key", () => {
     expect(() =>
       validateRuntimeConfig({ ...valid, METRICS_ENABLED: "sometimes" }),

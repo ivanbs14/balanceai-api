@@ -92,14 +92,17 @@ export class AuthService {
     }
   }
 
-  buildGoogleAuthorizationUrl(state: string): string {
+  buildGoogleAuthorizationUrl(state: string, throughWebProxy = false): string {
     const clientId = process.env.GOOGLE_CLIENT_ID;
-    const redirectUri = process.env.GOOGLE_REDIRECT_URI;
+    const redirectUriName = throughWebProxy
+      ? "GOOGLE_WEB_PROXY_REDIRECT_URI"
+      : "GOOGLE_REDIRECT_URI";
+    const redirectUri = process.env[redirectUriName];
 
     if (!clientId || !redirectUri) {
       const missing = getMissingEnvVarNames([
         "GOOGLE_CLIENT_ID",
-        "GOOGLE_REDIRECT_URI",
+        redirectUriName,
       ]);
       throw new UnauthorizedException(
         `Configuracao OAuth Google incompleta: ${missing.join(", ")}`,
@@ -119,16 +122,22 @@ export class AuthService {
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
   }
 
-  async exchangeGoogleCodeForAccessToken(code: string): Promise<string> {
+  async exchangeGoogleCodeForAccessToken(
+    code: string,
+    throughWebProxy = false,
+  ): Promise<string> {
     const clientId = process.env.GOOGLE_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-    const redirectUri = process.env.GOOGLE_REDIRECT_URI;
+    const redirectUriName = throughWebProxy
+      ? "GOOGLE_WEB_PROXY_REDIRECT_URI"
+      : "GOOGLE_REDIRECT_URI";
+    const redirectUri = process.env[redirectUriName];
 
     if (!clientId || !clientSecret || !redirectUri) {
       const missing = getMissingEnvVarNames([
         "GOOGLE_CLIENT_ID",
         "GOOGLE_CLIENT_SECRET",
-        "GOOGLE_REDIRECT_URI",
+        redirectUriName,
       ]);
       throw new UnauthorizedException(
         `Configuracao OAuth Google incompleta: ${missing.join(", ")}`,

@@ -11,6 +11,8 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { Request, Response } from "express";
+import { timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import { AuthService } from "./auth.service";
 import { LoginDto } from "./dto/login.dto";
 import { CookieAuthGuard, AUTH_COOKIE_NAME } from "./cookie-auth.guard";
@@ -117,12 +119,30 @@ function buildExpiredOauthStateCookie() {
   return cookieParts.join("; ");
 }
 
-function buildGoogleLinkCookie(token: string) {
-  return `${GOOGLE_LINK_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Path=/auth/google; SameSite=${getCookieSameSite()}; Max-Age=600${shouldUseSecureCookie() ? "; Secure" : ""}`;
+function buildGoogleLinkCookie(token: string, throughWebProxy: boolean) {
+  const path = throughWebProxy ? "/api/auth/google" : "/auth/google";
+  const maxAge = token ? 600 : 0;
+  return `${GOOGLE_LINK_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Path=${path}; SameSite=${getCookieSameSite()}; Max-Age=${maxAge}${shouldUseSecureCookie() ? "; Secure" : ""}`;
 }
 
-function buildExpiredGoogleLinkCookie() {
-  return `${GOOGLE_LINK_COOKIE}=; HttpOnly; Path=/auth/google; SameSite=${getCookieSameSite()}; Max-Age=0${shouldUseSecureCookie() ? "; Secure" : ""}`;
+function getWebProxyClientIp(request: Request): string | undefined {
+  const secret = process.env.BALANCE_WEB_PROXY_SECRET;
+  const suppliedSecret = request.get("X-Balance-Proxy-Secret");
+  const clientIp = request.get("X-Balance-Client-IP");
+  if (!secret || !suppliedSecret || !clientIp || !isIP(clientIp)) return;
+
+  const expected = Buffer.from(secret);
+  const supplied = Buffer.from(suppliedSecret);
+  if (
+    expected.length === supplied.length &&
+    timingSafeEqual(expected, supplied)
+  ) {
+    return clientIp;
+  }
+}
+
+function getClientIp(request: Request, proxyIp?: string) {
+  return proxyIp || request.ip || request.socket.remoteAddress || "unknown";
 }
 
 function getFrontendBaseUrl() {
@@ -150,7 +170,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     this.rateLimit.checkLogin(
-      request.ip || request.socket.remoteAddress || "unknown",
+      getClientIp(request, getWebProxyClientIp(request)),
       loginDto.email,
     );
     const user = await this.authService.validateUser(
@@ -168,14 +188,19 @@ export class AuthController {
 
   @Get("google")
   googleLogin(@Req() request: Request, @Res() res: Response) {
-    this.rateLimit.checkOAuth(
-      request.ip || request.socket.remoteAddress || "unknown",
-    );
+    const proxyIp = getWebProxyClientIp(request);
+    const throughWebProxy = Boolean(proxyIp);
+    this.rateLimit.checkOAuth(getClientIp(request, proxyIp));
     const state = this.authService.generateOauthState();
-    const authorizationUrl =
-      this.authService.buildGoogleAuthorizationUrl(state);
+    const authorizationUrl = this.authService.buildGoogleAuthorizationUrl(
+      state,
+      throughWebProxy,
+    );
 
-    res.setHeader("Set-Cookie", [buildOauthStateCookie(state), buildExpiredGoogleLinkCookie()]);
+    res.setHeader("Set-Cookie", [
+      buildOauthStateCookie(state),
+      buildGoogleLinkCookie("", throughWebProxy),
+    ]);
     return res.redirect(authorizationUrl);
   }
 
@@ -187,11 +212,19 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    this.rateLimit.checkOAuth(request.ip || request.socket.remoteAddress || "unknown");
+    const proxyIp = getWebProxyClientIp(request);
+    const throughWebProxy = Boolean(proxyIp);
+    this.rateLimit.checkOAuth(getClientIp(request, proxyIp));
     const state = this.authService.generateOauthState();
     const token = await this.authService.issueGoogleLinkToken(user.userId, data.currentPassword, state);
-    const authorizationUrl = this.authService.buildGoogleAuthorizationUrl(state);
-    res.setHeader("Set-Cookie", [buildOauthStateCookie(state), buildGoogleLinkCookie(token)]);
+    const authorizationUrl = this.authService.buildGoogleAuthorizationUrl(
+      state,
+      throughWebProxy,
+    );
+    res.setHeader("Set-Cookie", [
+      buildOauthStateCookie(state),
+      buildGoogleLinkCookie(token, throughWebProxy),
+    ]);
     return { authorizationUrl };
   }
 
@@ -202,9 +235,13 @@ export class AuthController {
     @Req() request: Request,
     @Res() res: Response,
   ) {
-    this.rateLimit.checkOAuth(
-      request.ip || request.socket.remoteAddress || "unknown",
-    );
+    const proxyIp = getWebProxyClientIp(request);
+    const throughWebProxy = Boolean(proxyIp);
+    this.rateLimit.checkOAuth(getClientIp(request, proxyIp));
+    const expiredGoogleCookies = [
+      buildExpiredOauthStateCookie(),
+      buildGoogleLinkCookie("", throughWebProxy),
+    ];
     const expectedState = readCookieValue(
       request.headers.cookie,
       GOOGLE_OAUTH_STATE_COOKIE,
@@ -212,13 +249,15 @@ export class AuthController {
     const linkToken = readCookieValue(request.headers.cookie, GOOGLE_LINK_COOKIE);
 
     if (!code || !state || !expectedState || state !== expectedState) {
-      res.setHeader("Set-Cookie", [buildExpiredOauthStateCookie(), buildExpiredGoogleLinkCookie()]);
+      res.setHeader("Set-Cookie", expiredGoogleCookies);
       return res.redirect(buildFrontendErrorUrl("google_state_invalid"));
     }
 
     try {
-      const accessToken =
-        await this.authService.exchangeGoogleCodeForAccessToken(code);
+      const accessToken = await this.authService.exchangeGoogleCodeForAccessToken(
+        code,
+        throughWebProxy,
+      );
       const profile = await this.authService.fetchGoogleProfile(accessToken);
 
       if (profile.email_verified !== true) {
@@ -230,15 +269,11 @@ export class AuthController {
         : await this.authService.findOrCreateGoogleUser(profile);
       const token = this.authService.issueToken(user);
 
-      res.setHeader("Set-Cookie", [
-        buildAuthCookie(token),
-        buildExpiredOauthStateCookie(),
-        buildExpiredGoogleLinkCookie(),
-      ]);
+      res.setHeader("Set-Cookie", [buildAuthCookie(token), ...expiredGoogleCookies]);
 
       return res.redirect(getFrontendBaseUrl());
     } catch (error) {
-      res.setHeader("Set-Cookie", [buildExpiredOauthStateCookie(), buildExpiredGoogleLinkCookie()]);
+      res.setHeader("Set-Cookie", expiredGoogleCookies);
       return res.redirect(buildFrontendErrorUrl(error instanceof ConflictException ? "google_link_required" : "google_login_failed"));
     }
   }
