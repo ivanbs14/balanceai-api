@@ -54,6 +54,7 @@ describe("User access (real guard and pipe, fake persistence)", () => {
       role: "user",
       googleSub: null,
       password: await bcrypt.hash("old-password", 10),
+      sessionVersion: 0,
       createdAt: new Date(),
     };
     otherRow = {
@@ -104,7 +105,10 @@ describe("User access (real guard and pipe, fake persistence)", () => {
         .set("Cookie", cookie)
         .send({ name: "Changed" })
         .expect(403);
-      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: ownId }, select: { sessionVersion: true },
+      });
       expect(prisma.user.update).not.toHaveBeenCalled();
       expect(prisma.user.delete).not.toHaveBeenCalled();
     },
@@ -119,7 +123,10 @@ describe("User access (real guard and pipe, fake persistence)", () => {
         .set("Cookie", otherCookie)
         .send({ name: "Changed" })
         .expect(403);
-      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: otherId }, select: { sessionVersion: true },
+      });
       expect(row).toEqual(originalA);
       expect(otherRow).toEqual(originalB);
       const own = await request(app.getHttpServer())

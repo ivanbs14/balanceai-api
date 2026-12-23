@@ -68,6 +68,23 @@ export class RateLimitService implements OnModuleDestroy {
     this.consume(`login:email:${this.identifier(email)}`, 8, 15 * 60_000);
   }
 
+  allowPasswordResetRequest(ip: string, email: string) {
+    try {
+      this.consume(`password-reset:ip:${ip}`, 15, 60 * 60_000);
+      this.consume(`password-reset:email:${this.identifier(email)}`, 3, 60 * 60_000);
+      return true;
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === HttpStatus.TOO_MANY_REQUESTS) {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  checkPasswordResetConfirm(ip: string) {
+    this.consume(`password-reset-confirm:ip:${ip}`, 20, 15 * 60_000);
+  }
+
   checkRegistration(ip: string) {
     this.consume(`register:ip:${ip}`, 6, 60 * 60_000);
   }

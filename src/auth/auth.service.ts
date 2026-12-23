@@ -7,9 +7,13 @@ import { Prisma } from "@prisma/client";
 import {
   AUTH_USER_SELECT,
   AuthPayload,
-  AuthUser,
+  SessionAccount,
   toAuthUser,
 } from "./auth.types";
+
+function toSessionAccount(user: Prisma.UserGetPayload<{ select: typeof AUTH_USER_SELECT }>): SessionAccount {
+  return { ...toAuthUser(user), sessionVersion: user.sessionVersion };
+}
 
 type GoogleTokenResponse = {
   access_token?: string;
@@ -35,7 +39,7 @@ export class AuthService {
     private jwtService: JwtService,
   ) {}
 
-  async validateUser(email: string, password: string): Promise<AuthUser> {
+  async validateUser(email: string, password: string): Promise<SessionAccount> {
     const user = await this.prisma.user.findUnique({
       where: { email },
       select: AUTH_USER_SELECT,
@@ -50,14 +54,15 @@ export class AuthService {
       throw new UnauthorizedException("E-mail ou senha incorretos");
     }
 
-    return toAuthUser(user);
+    return toSessionAccount(user);
   }
 
-  issueToken(user: AuthUser): string {
+  issueToken(user: SessionAccount): string {
     const payload: AuthPayload = {
       userId: user.id,
       email: user.email,
       role: user.role,
+      sessionVersion: user.sessionVersion,
     };
 
     return this.jwtService.sign(payload);
@@ -68,18 +73,18 @@ export class AuthService {
   }
 
   async issueGoogleLinkToken(userId: string, password: string, state: string): Promise<string> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { password: true } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { password: true, sessionVersion: true } });
     if (!user?.password || !(await bcrypt.compare(password, user.password))) {
       throw new UnauthorizedException("Senha atual incorreta.");
     }
-    return this.jwtService.sign({ kind: "google-link", userId, state }, { expiresIn: "10m" });
+    return this.jwtService.sign({ kind: "google-link", userId, state, sessionVersion: user.sessionVersion }, { expiresIn: "10m" });
   }
 
-  verifyGoogleLinkToken(token: string, state: string): string {
+  verifyGoogleLinkToken(token: string, state: string) {
     try {
-      const claims = this.jwtService.verify<{ kind: string; userId: string; state: string }>(token);
+      const claims = this.jwtService.verify<{ kind: string; userId: string; state: string; sessionVersion?: number }>(token);
       if (claims.kind !== "google-link" || claims.state !== state || !claims.userId) throw new Error();
-      return claims.userId;
+      return { userId: claims.userId, sessionVersion: claims.sessionVersion ?? 0 };
     } catch {
       throw new UnauthorizedException("Vínculo Google expirado ou inválido.");
     }
@@ -186,7 +191,7 @@ export class AuthService {
     return profile;
   }
 
-  async findOrCreateGoogleUser(profile: GoogleUserProfile): Promise<AuthUser> {
+  async findOrCreateGoogleUser(profile: GoogleUserProfile): Promise<SessionAccount> {
     if (!profile.email || !profile.sub || profile.email_verified !== true) {
       throw new UnauthorizedException("Perfil Google invalido");
     }
@@ -196,7 +201,7 @@ export class AuthService {
       select: AUTH_USER_SELECT,
     });
 
-    if (existingUser) return toAuthUser(existingUser);
+    if (existingUser) return toSessionAccount(existingUser);
 
     if (await this.prisma.user.findUnique({ where: { email: profile.email }, select: { id: true } })) {
       throw new ConflictException("Entre com a conta local e vincule o Google explicitamente.");
@@ -208,28 +213,33 @@ export class AuthService {
         data: { name: fallbackName, email: profile.email, googleSub: profile.sub, role: "user" },
         select: AUTH_USER_SELECT,
       });
-      return toAuthUser(createdUser);
+      return toSessionAccount(createdUser);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         const sameSub = await this.prisma.user.findUnique({ where: { googleSub: profile.sub }, select: AUTH_USER_SELECT });
-        if (sameSub) return toAuthUser(sameSub);
+        if (sameSub) return toSessionAccount(sameSub);
         throw new ConflictException("E-mail já pertence a outra conta.");
       }
       throw error;
     }
   }
 
-  async linkGoogleUser(userId: string, profile: GoogleUserProfile): Promise<AuthUser> {
+  async linkGoogleUser(userId: string, profile: GoogleUserProfile, sessionVersion: number): Promise<SessionAccount> {
     if (!profile.sub || !profile.email || profile.email_verified !== true) throw new UnauthorizedException("Perfil Google inválido.");
     const existing = await this.prisma.user.findUnique({ where: { googleSub: profile.sub }, select: { id: true } });
     if (existing && existing.id !== userId) throw new ConflictException("Identidade Google já vinculada.");
-    const target = await this.prisma.user.findUnique({ where: { id: userId }, select: { googleSub: true } });
-    if (!target || (target.googleSub && target.googleSub !== profile.sub)) throw new ConflictException("Conta já vinculada a outra identidade Google.");
     try {
-      const linkedUser = await this.prisma.user.update({ where: { id: userId }, data: { googleSub: profile.sub }, select: AUTH_USER_SELECT });
-      return toAuthUser(linkedUser);
+      const linkedUser = await this.prisma.user.update({
+        where: { id: userId, sessionVersion, OR: [{ googleSub: null }, { googleSub: profile.sub }] },
+        data: { googleSub: profile.sub },
+        select: AUTH_USER_SELECT,
+      });
+      return toSessionAccount(linkedUser);
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new ConflictException("Identidade Google já vinculada.");
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === "P2002") throw new ConflictException("Identidade Google já vinculada.");
+        if (error.code === "P2025") throw new ConflictException("Vínculo Google indisponível para esta sessão.");
+      }
       throw error;
     }
   }
