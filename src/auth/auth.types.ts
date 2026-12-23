@@ -4,6 +4,7 @@ export type AuthUser = {
   email: string;
   role: string;
   googleLinked: boolean;
+  hasPassword: boolean;
 };
 
 export const AUTH_USER_SELECT = {
@@ -12,6 +13,7 @@ export const AUTH_USER_SELECT = {
   email: true,
   role: true,
   googleSub: true,
+  password: true,
 } as const;
 
 export function toAuthUser(user: {
@@ -20,6 +22,7 @@ export function toAuthUser(user: {
   email: string;
   role: string;
   googleSub: string | null;
+  password: string | null;
 }): AuthUser {
   return {
     id: user.id,
@@ -27,6 +30,7 @@ export function toAuthUser(user: {
     email: user.email,
     role: user.role,
     googleLinked: Boolean(user.googleSub),
+    hasPassword: Boolean(user.password),
   };
 }
 

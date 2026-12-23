@@ -86,6 +86,7 @@ describe("User access (real guard and pipe, fake persistence)", () => {
   });
   it.each([
     ["get", "/user"],
+    ["get", "/auth/me"],
     ["get", `/user/${ownId}`],
     ["put", `/user/${ownId}`],
     ["delete", `/user/${ownId}`],
@@ -144,6 +145,7 @@ describe("User access (real guard and pipe, fake persistence)", () => {
       email: "a@test.com",
       role: "user",
       googleLinked: false,
+      hasPassword: true,
     });
     const cookies = login.headers["set-cookie"] as unknown as string[];
     expect(cookies[0]).toContain("HttpOnly");
@@ -244,19 +246,24 @@ describe("User access (real guard and pipe, fake persistence)", () => {
       .send({ email: "taken@test.com" })
       .expect(409);
   });
-  it("preserves auth/me projection", async () => {
-    row.googleSub = "google-sub";
-    const result = await request(app.getHttpServer())
-      .get("/auth/me")
-      .set("Cookie", cookie)
-      .expect(200);
-    expect(result.body.user).toEqual({
-      id: ownId,
-      name: "A",
-      email: "a@test.com",
-      role: "user",
-      googleLinked: true,
-    });
-    expect(result.body.user.googleSub).toBeUndefined();
-  });
+  it.each([true, false])(
+    "returns the session profile with hasPassword=%s for Google-linked accounts",
+    async (hasPassword) => {
+      row.googleSub = "google-sub";
+      if (!hasPassword) row.password = null;
+
+      const result = await request(app.getHttpServer())
+        .get("/auth/me")
+        .set("Cookie", cookie)
+        .expect(200);
+      expect(result.body.user).toEqual({
+        id: ownId,
+        name: "A",
+        email: "a@test.com",
+        role: "user",
+        googleLinked: true,
+        hasPassword,
+      });
+    },
+  );
 });

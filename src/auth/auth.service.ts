@@ -38,14 +38,7 @@ export class AuthService {
   async validateUser(email: string, password: string): Promise<AuthUser> {
     const user = await this.prisma.user.findUnique({
       where: { email },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        password: true,
-        role: true,
-        googleSub: true,
-      },
+      select: AUTH_USER_SELECT,
     });
 
     if (!user) {
