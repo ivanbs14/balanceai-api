@@ -6,6 +6,8 @@ import { AuthController } from "../src/auth/auth.controller";
 import { AuthService } from "../src/auth/auth.service";
 import { UserService } from "../src/user/service";
 import { RateLimitService } from "../src/security/rate-limit.service";
+import { PasswordResetService } from "../src/auth/password-reset.service";
+import { PrismaService } from "../src/prisma-services/prisma.service";
 
 describe("Google OAuth callback contract (HTTP, fake provider)", () => {
   let app: INestApplication;
@@ -28,6 +30,8 @@ describe("Google OAuth callback contract (HTTP, fake provider)", () => {
         { provide: UserService, useValue: {} },
         { provide: RateLimitService, useValue: { checkOAuth } },
         { provide: JwtService, useValue: { verify: jest.fn() } },
+        { provide: PasswordResetService, useValue: {} },
+        { provide: PrismaService, useValue: {} },
       ],
     }).compile();
     app = module.createNestApplication();
@@ -41,7 +45,7 @@ describe("Google OAuth callback contract (HTTP, fake provider)", () => {
     auth.fetchGoogleProfile.mockResolvedValue({ sub: "sub-1", email: "person@example.test", email_verified: true });
     auth.findOrCreateGoogleUser.mockResolvedValue({ id: "user-1", email: "person@example.test", role: "user" });
     auth.linkGoogleUser.mockResolvedValue({ id: "user-1", email: "person@example.test", role: "user" });
-    auth.verifyGoogleLinkToken.mockReturnValue("user-1");
+    auth.verifyGoogleLinkToken.mockReturnValue({ userId: "user-1", sessionVersion: 0 });
     auth.issueToken.mockReturnValue("session-token");
   });
 
@@ -62,7 +66,7 @@ describe("Google OAuth callback contract (HTTP, fake provider)", () => {
   it("uses the signed link intent for an explicitly linked account", async () => {
     await request(app.getHttpServer()).get("/auth/google/callback?code=fake&state=nonce").set("Cookie", "balance_google_oauth_state=nonce; balance_google_link=fake-link-token").expect(302).expect("Location", "http://localhost:3000");
     expect(auth.verifyGoogleLinkToken).toHaveBeenCalledWith("fake-link-token", "nonce");
-    expect(auth.linkGoogleUser).toHaveBeenCalledWith("user-1", expect.objectContaining({ sub: "sub-1" }));
+    expect(auth.linkGoogleUser).toHaveBeenCalledWith("user-1", expect.objectContaining({ sub: "sub-1" }), 0);
     expect(auth.findOrCreateGoogleUser).not.toHaveBeenCalled();
   });
 

@@ -41,6 +41,11 @@ describe("Cards and fixed costs access (real HTTP, fake persistence)", () => {
     return true;
   };
   const prisma = {
+    user: {
+      findUnique: jest.fn(async ({ where }) =>
+        ["user-a", "user-b"].includes(where.id) ? { sessionVersion: 0 } : null,
+      ),
+    },
     card: {
       create: jest.fn(async ({ data }) => {
         const row = { id: `card-${cards.length + 1}`, ...data };

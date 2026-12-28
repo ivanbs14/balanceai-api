@@ -54,6 +54,7 @@ describe("User access (real guard and pipe, fake persistence)", () => {
       role: "user",
       googleSub: null,
       password: await bcrypt.hash("old-password", 10),
+      sessionVersion: 0,
       createdAt: new Date(),
     };
     otherRow = {
@@ -104,7 +105,10 @@ describe("User access (real guard and pipe, fake persistence)", () => {
         .set("Cookie", cookie)
         .send({ name: "Changed" })
         .expect(403);
-      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: ownId }, select: { sessionVersion: true },
+      });
       expect(prisma.user.update).not.toHaveBeenCalled();
       expect(prisma.user.delete).not.toHaveBeenCalled();
     },
@@ -119,7 +123,10 @@ describe("User access (real guard and pipe, fake persistence)", () => {
         .set("Cookie", otherCookie)
         .send({ name: "Changed" })
         .expect(403);
-      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: otherId }, select: { sessionVersion: true },
+      });
       expect(row).toEqual(originalA);
       expect(otherRow).toEqual(originalB);
       const own = await request(app.getHttpServer())
@@ -195,6 +202,15 @@ describe("User access (real guard and pipe, fake persistence)", () => {
     const data = prisma.user.create.mock.calls[0][0].data;
     expect(data.role).toBe("user");
     expect(await bcrypt.compare("new-password", data.password)).toBe(true);
+  });
+  it("allows setting the first password only once without a current password", async () => {
+    row.password = null;
+    const update = () =>
+      request(app.getHttpServer()).put(`/user/${ownId}`).set("Cookie", cookie);
+    await update().send({ password: "first-password" }).expect(200);
+    expect(await bcrypt.compare("first-password", row.password)).toBe(true);
+    await update().send({ password: "second-password" }).expect(400);
+    expect(prisma.user.update).toHaveBeenCalledTimes(1);
   });
   it("requires correct current password and never persists it", async () => {
     const update = () =>

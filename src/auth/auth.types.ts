@@ -14,6 +14,7 @@ export const AUTH_USER_SELECT = {
   role: true,
   googleSub: true,
   password: true,
+  sessionVersion: true,
 } as const;
 
 export function toAuthUser(user: {
@@ -38,4 +39,7 @@ export type AuthPayload = {
   userId: string;
   email: string;
   role: string;
+  sessionVersion?: number;
 };
+
+export type SessionAccount = AuthUser & { sessionVersion: number };

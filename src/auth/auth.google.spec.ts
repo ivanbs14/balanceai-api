@@ -41,13 +41,13 @@ describe("Google identity policy", () => {
     prisma.user.findUnique.mockResolvedValue({ password: hash });
     await expect(service.issueGoogleLinkToken("local-1", "wrong", "nonce")).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(service.issueGoogleLinkToken("local-1", "local-password", "nonce")).resolves.toBe("link-token");
-    expect(service.verifyGoogleLinkToken("link-token", "nonce")).toBe("local-1");
+    expect(service.verifyGoogleLinkToken("link-token", "nonce")).toEqual({ userId: "local-1", sessionVersion: 0 });
     expect(() => service.verifyGoogleLinkToken("link-token", "other-state")).toThrow(UnauthorizedException);
   });
 
   it("refuses a Google sub already owned by another account", async () => {
     prisma.user.findUnique.mockResolvedValueOnce({ id: "other-user" });
-    await expect(service.linkGoogleUser("local-1", profile)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.linkGoogleUser("local-1", profile, 0)).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
 });

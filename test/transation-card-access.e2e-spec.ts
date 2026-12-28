@@ -17,6 +17,11 @@ describe("Transaction card ownership (HTTP, fake persistence)", () => {
     Object.entries(where).every(([key, value]) => row[key] === value);
 
   const prisma = {
+    user: {
+      findUnique: jest.fn(async ({ where }) =>
+        ["user-a", "user-b"].includes(where.id) ? { sessionVersion: 0 } : null,
+      ),
+    },
     card: {
       findFirst: jest.fn(
         async ({ where }) => cards.find((card) => matches(card, where)) ?? null,

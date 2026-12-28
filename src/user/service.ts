@@ -104,20 +104,24 @@ export class UserService {
     }
     const user = await this.prisma.user.findUnique({
       where: { id },
-      select: { id: true, password: true },
+      select: { id: true, password: true, sessionVersion: true },
     });
     if (!user) throw new NotFoundException("Usuário não encontrado");
     if (data.password !== undefined) {
-      if (!data.currentPassword)
+      if (user.password !== null && !data.currentPassword)
         throw new BadRequestException("Informe a senha atual");
-      if (!user.password || !(await bcrypt.compare(data.currentPassword, user.password))) {
+      if (Buffer.byteLength(data.password, "utf8") > 72)
+        throw new BadRequestException("A senha deve ter até 72 bytes");
+      if (user.password !== null && data.currentPassword && !(await bcrypt.compare(data.currentPassword, user.password))) {
         throw new ForbiddenException("Senha atual incorreta");
       }
       changes.password = await bcrypt.hash(data.password, 10);
     }
     try {
       return await this.prisma.user.update({
-        where: { id },
+        where: data.password === undefined
+          ? { id }
+          : { id, password: user.password, sessionVersion: user.sessionVersion },
         data: changes,
         select: PROFILE_SELECT,
       });
@@ -129,6 +133,9 @@ export class UserService {
         error.code === "P2002"
       ) {
         throw new ConflictException("E-mail ou documento já cadastrado");
+      }
+      if (data.password !== undefined && error?.code === "P2025") {
+        throw new ConflictException("A credencial mudou. Entre novamente para trocar a senha.");
       }
       throw error;
     }

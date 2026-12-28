@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  Header,
+  HttpCode,
   Req,
   Query,
   Post,
@@ -17,10 +19,12 @@ import { AuthService } from "./auth.service";
 import { LoginDto } from "./dto/login.dto";
 import { CookieAuthGuard, AUTH_COOKIE_NAME } from "./cookie-auth.guard";
 import { CurrentUser } from "./current-user.decorator";
-import { AuthPayload } from "./auth.types";
+import { AuthPayload, SessionAccount } from "./auth.types";
 import { UserService } from "../user/service";
 import { RateLimitService } from "../security/rate-limit.service";
 import { LinkGoogleDto } from "./dto/link-google.dto";
+import { ConfirmPasswordResetDto, RequestPasswordResetDto } from "./dto/password-reset.dto";
+import { PasswordResetService } from "./password-reset.service";
 
 const GOOGLE_OAUTH_STATE_COOKIE = "balance_google_oauth_state";
 const GOOGLE_LINK_COOKIE = "balance_google_link";
@@ -161,6 +165,7 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly userService: UserService,
     private readonly rateLimit: RateLimitService,
+    private readonly passwordReset: PasswordResetService,
   ) {}
 
   @Post()
@@ -173,17 +178,44 @@ export class AuthController {
       getClientIp(request, getWebProxyClientIp(request)),
       loginDto.email,
     );
-    const user = await this.authService.validateUser(
+    const { sessionVersion, ...user } = await this.authService.validateUser(
       loginDto.email,
       loginDto.password,
     );
-    const token = this.authService.issueToken(user);
+    const token = this.authService.issueToken({ ...user, sessionVersion });
 
     res.setHeader("Set-Cookie", buildAuthCookie(token));
 
     return {
       user,
     };
+  }
+
+  @Post("password-reset/request")
+  @HttpCode(202)
+  @Header("Cache-Control", "no-store")
+  requestPasswordReset(
+    @Body() { email }: RequestPasswordResetDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const ip = getClientIp(request, getWebProxyClientIp(request));
+    if (this.rateLimit.allowPasswordResetRequest(ip, email)) {
+      response.once("finish", () => {
+        setImmediate(() => this.passwordReset.enqueue(email));
+      });
+    }
+    return {
+      message: "Se este e-mail estiver cadastrado, você receberá um link para definir sua senha.",
+    };
+  }
+
+  @Post("password-reset/confirm")
+  @HttpCode(204)
+  @Header("Cache-Control", "no-store")
+  async confirmPasswordReset(@Body() data: ConfirmPasswordResetDto, @Req() request: Request) {
+    this.rateLimit.checkPasswordResetConfirm(getClientIp(request, getWebProxyClientIp(request)));
+    await this.passwordReset.confirm(data);
   }
 
   @Get("google")
@@ -264,9 +296,13 @@ export class AuthController {
         throw new UnauthorizedException("Conta Google sem e-mail verificado");
       }
 
-      const user = linkToken
-        ? await this.authService.linkGoogleUser(this.authService.verifyGoogleLinkToken(linkToken, state), profile)
-        : await this.authService.findOrCreateGoogleUser(profile);
+      let user: SessionAccount;
+      if (linkToken) {
+        const { userId, sessionVersion } = this.authService.verifyGoogleLinkToken(linkToken, state);
+        user = await this.authService.linkGoogleUser(userId, profile, sessionVersion);
+      } else {
+        user = await this.authService.findOrCreateGoogleUser(profile);
+      }
       const token = this.authService.issueToken(user);
 
       res.setHeader("Set-Cookie", [buildAuthCookie(token), ...expiredGoogleCookies]);
