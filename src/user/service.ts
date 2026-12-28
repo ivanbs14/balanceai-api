@@ -108,11 +108,11 @@ export class UserService {
     });
     if (!user) throw new NotFoundException("Usuário não encontrado");
     if (data.password !== undefined) {
-      if (!data.currentPassword)
+      if (user.password !== null && !data.currentPassword)
         throw new BadRequestException("Informe a senha atual");
       if (Buffer.byteLength(data.password, "utf8") > 72)
         throw new BadRequestException("A senha deve ter até 72 bytes");
-      if (!user.password || !(await bcrypt.compare(data.currentPassword, user.password))) {
+      if (user.password !== null && data.currentPassword && !(await bcrypt.compare(data.currentPassword, user.password))) {
         throw new ForbiddenException("Senha atual incorreta");
       }
       changes.password = await bcrypt.hash(data.password, 10);

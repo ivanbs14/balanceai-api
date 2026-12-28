@@ -203,6 +203,15 @@ describe("User access (real guard and pipe, fake persistence)", () => {
     expect(data.role).toBe("user");
     expect(await bcrypt.compare("new-password", data.password)).toBe(true);
   });
+  it("allows setting the first password only once without a current password", async () => {
+    row.password = null;
+    const update = () =>
+      request(app.getHttpServer()).put(`/user/${ownId}`).set("Cookie", cookie);
+    await update().send({ password: "first-password" }).expect(200);
+    expect(await bcrypt.compare("first-password", row.password)).toBe(true);
+    await update().send({ password: "second-password" }).expect(400);
+    expect(prisma.user.update).toHaveBeenCalledTimes(1);
+  });
   it("requires correct current password and never persists it", async () => {
     const update = () =>
       request(app.getHttpServer()).put(`/user/${ownId}`).set("Cookie", cookie);
